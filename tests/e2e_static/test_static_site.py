@@ -128,6 +128,7 @@ def test_free_text_search_with_the_model(page, site_url):
     status = page.evaluate("window.__static.status")
     assert status["state"] == "ready", status
     assert "Search model ready" in page.inner_text("#model-text")
+    assert page.is_visible(".suggest-q >> nth=0")   # the suggested searches stay once the model is in
     got = page.evaluate("window.__gallery.lastResult")
     # the server's answer (reports/static_parity.md), less the AIC audio guide the public site leaves out
     server = ["wiki:313284:0", "aic:16818", "wiki:313284:1", "aic:8971", "aic:110507", "aic:16815",

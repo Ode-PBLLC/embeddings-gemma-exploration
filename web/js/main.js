@@ -146,7 +146,6 @@ function renderModelStatus(s) {
   $('model-note').textContent = note;
   $('model-ask').hidden = s.state !== 'asking';
   $('model-bar').style.transform = `scaleX(${s.total ? Math.min(1, s.loaded / s.total) : 0})`;
-  $('suggest').hidden = s.state === 'ready';
   if (s.state === 'ready' && pendingQuery) {
     const q = pendingQuery;
     pendingQuery = null;
