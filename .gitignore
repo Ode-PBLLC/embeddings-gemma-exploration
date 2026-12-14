@@ -8,6 +8,6 @@ models/
 .pytest_cache/
 web/videos
 web/audio
-data_moon/
-web_moon/
+data_moon*/
+web_moon*/
 dist/

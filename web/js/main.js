@@ -4,6 +4,8 @@ import { Wall } from './wall.js';
 import { Detail, Tip } from './detail.js';
 import { Scope } from './scope.js';
 import { Globe } from './globe.js';
+import { Profile } from './profile.js';
+import { Impacts } from './impacts.js';
 import { tween, cancelExcept, ease } from './anim.js';
 
 const FLY_MS = 900;
@@ -46,11 +48,11 @@ function showError(msg) {
   errorEl.hidden = false;
 }
 
-async function postSearch(query, filters) {
+async function postJson(path, payload) {
   let res;
   try {
-    res = await fetch('search', {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query, filters }),
+    res = await fetch(path, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload),
     });
   } catch (e) {
     throw new Error(`Could not reach the server (${e.message})`);
@@ -120,30 +122,51 @@ async function runQuery(result, run) {
   state.timings.wall = performance.now() - t0;
 }
 
+// The search button shows a small moon going through its phases from the request until the
+// neighbourhood is laid out in embedding space (or the search fails or is superseded).
+function setThinking(on) {
+  $('ask').classList.toggle('is-thinking', on);
+  $('ask').setAttribute('aria-busy', String(on));
+  document.querySelector('.ask-go').setAttribute('aria-label', on ? 'Searching…' : 'Search');
+}
+
+// Ask the server (POST <path> with payload) and lay the answer out, the thinking icon on throughout.
+async function ask(path, payload) {
+  errorEl.hidden = true;
+  setThinking(true);
+  let result;
+  const tReq = performance.now();
+  try {
+    result = await postJson(path, { ...payload, filters: scope.filters() });
+  } catch (err) {
+    setThinking(false);
+    showError(err.message);
+    return;
+  }
+  state.requestMs = performance.now() - tReq;
+  const run = ++state.run;
+  state.thinkingRun = run;   // a newer search takes the icon over; anything else that cancels this one ends it
+  runQuery(result, run).catch((err) => {
+    console.error(err);
+    showError(`Display failed: ${err.message}`);
+  }).finally(() => { if (state.thinkingRun === run) setThinking(false); });
+}
+
 async function submit(e) {
   e.preventDefault();
   const query = input.value;
   if (!query.trim()) return;
-  errorEl.hidden = true;
   input.disabled = true;
-  let result;
-  const tReq = performance.now();
   try {
-    result = await postSearch(query, scope.filters());
-  } catch (err) {
-    showError(err.message);
-    return;
+    await ask('search', { query });
   } finally {
     input.disabled = false;
     input.focus();
   }
-  state.requestMs = performance.now() - tReq;
-  const run = ++state.run;
-  runQuery(result, run).catch((err) => {
-    console.error(err);
-    showError(`Display failed: ${err.message}`);
-  });
 }
+
+// the works nearest one work, its own vector as the query
+const showNeighbours = (index) => ask('similar', { index });
 
 function setPulsed(index) {
   state.pulsedIndex = index;
@@ -161,16 +184,12 @@ function closeWall() {
   cloud.reset(run);
 }
 
-const NAV_GLOBE = 'Drag to turn the Moon · scroll to zoom · click a tile';
-
 function syncGlobeToggle() {
   if (!globe) return;
   const onGlobe = globe.t < 1;
-  $('globe-toggle').textContent = onGlobe ? 'Into embedding space' : 'Back to the globe';
+  $('globe-toggle').setAttribute('aria-pressed', String(!onGlobe));   // pressed = in embedding space
   $('globe-toggle').disabled = globe.busy;
   document.body.dataset.globe = onGlobe ? 'on' : 'off';
-  if (onGlobe) $('nav-hint').textContent = NAV_GLOBE;
-  else cloud.viewCb(cloud.view);
 }
 
 async function toggleGlobe() {
@@ -229,25 +248,39 @@ async function main() {
     scope = NO_SCOPE;
     $('scope-btn').style.display = 'none';   // its CSS display would override [hidden]
     $('globe-toggle').hidden = false;
+    input.placeholder = 'craters';   // reads "Search for craters"
+    cloud.lift = -40;                // the search is a header here: sit the Moon a little below centre
+    cloud.applyShift();
     $('globe-toggle').addEventListener('click', toggleGlobe);
+    cloud.profile = new Profile(cloud, globe, { button: $('profile-toggle'), panel: $('profile'), hint: $('profile-hint') });
+    cloud.impacts = new Impacts(cloud, globe, { button: $('impacts-toggle'), panel: $('impacts') });
+    // a click on the globe: the elevation profile's while it is on, else a landing site's card, else the tile
+    const profileClick = cloud.surfaceCb;
+    cloud.surfaceCb = (x, y) => profileClick(x, y) || cloud.impacts.click(x, y);
   } else {
     scope = new Scope(items, { onChange: (flags) => cloud.setMuted(flags) });
   }
-  cloud.clickCb = (i) => { tip.show(null); detail.open(i); document.body.classList.add('detail-open'); };
-  cloud.tipCb = (i, x, y) => tip.show(i, x, y);
+  cloud.clickCb = (i) => {
+    tip.show(null);
+    // the Moon (a tile on the globe or its point in embedding space): no card; the tile's neighbourhood
+    // opens in the side panel, as a search would (from the globe it breaks up into embedding space first)
+    if (globe) { showNeighbours(i); return; }
+    detail.open(i);
+    document.body.classList.add('detail-open');
+  };
+  // a name tag: the work's title and source (none while the Moon's elevation profile is being drawn, nor
+  // over a landing site, which the Moon's timeline names itself)
+  cloud.tipCb = (i, x, y) => tip.show(cloud.profile && (cloud.profile.on || cloud.impacts.hoverAt(x, y)) ? null : i, x, y);
   const hint = $('nav-hint');
   cloud.viewCb = (v) => {
     document.body.dataset.view = v === '3d' ? '3d' : 'flat';
-    if (globe && globe.t < 1) { hint.textContent = NAV_GLOBE; return; }
     hint.textContent = v === '3d'
       ? 'Drag to turn · right-drag to pan · scroll to zoom in on any spot'
       : 'Drag to pan · scroll to zoom · click a work · zoom out to return to the cloud';
   };
 
   const counts = items.reduce((a, it) => ((a[it.source] = (a[it.source] || 0) + 1), a), {});
-  $('holdings').textContent = meta.globe
-    ? `The whole Moon in ${items.length.toLocaleString()} tiles · LOLA / USGS via OpenPlanetaryMap`
-    : `${items.length.toLocaleString()} works · ${[
+  $('holdings').textContent = `${items.length.toLocaleString()} works · ${[
       counts.aic && 'Art Institute of Chicago', counts.nasa && 'NASA', counts.wiki && 'Wikipedia',
     ].filter(Boolean).join(' · ')}`;
   syncGlobeToggle();
@@ -279,7 +312,7 @@ async function main() {
     get view() { return cloud.view; },
     get scope() { return { filters: scope.filters(), label: scope.label(), count: scope.count }; },
     get morph() { return cloud.morph; },
-    get globe() { return globe ? { t: globe.t, busy: globe.busy } : null; },
+    get globe() { return globe ? { t: globe.t, busy: globe.busy, tiles: globe.tiles && globe.tiles.stats } : null; },
     toggleGlobe,
     get mapThumbCount() { return cloud.mapSprites.size; },
     get mapThumbIndices() { return [...cloud.mapSprites.keys()]; },
@@ -306,6 +339,10 @@ async function main() {
   setPhase('idle');
   if (new URLSearchParams(location.search).has('bench')) benchOverlay();
   await cloud.ready;
+  if (globe) {   // the Moon: wait for the globe's picture, then two frames so it is drawn under the veil
+    await globe.ready;
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  }
   $('loading').classList.add('is-done');
   input.focus();
   // "ready" once the loading veil has faded (700 ms), i.e. when the presenter can actually see the cloud

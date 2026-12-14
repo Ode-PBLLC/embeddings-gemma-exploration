@@ -139,8 +139,9 @@ export class Wall {
   render(result) {
     const { neighbors, query, weak, mode } = result;
     const srcs = new Set(neighbors.map((n) => this.items[n.index].source));
-    const title = `“${query}”`;
-    const kicker = weak ? 'Weak matches' : 'Nearest works';
+    const fromWork = result.item != null;   // opened from a clicked work: its title, not a quoted query
+    const title = fromWork ? this.items[result.item].title : `“${query}”`;
+    const kicker = fromWork ? 'Nearest to' : weak ? 'Weak matches' : 'Nearest works';
     const sub = `${neighbors.length} works · ${srcs.size} ${srcs.size === 1 ? 'source' : 'sources'}`;
     for (const id of ['wall-title', 'page-title']) document.getElementById(id).textContent = title;
     for (const id of ['wall-kicker', 'page-kicker']) {

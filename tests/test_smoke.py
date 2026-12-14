@@ -34,9 +34,15 @@ def test_static_bundle_served(client):
     assert client.get("/js/main.js").status_code == 200
 
 
+# the Moon's tile layer and elevation profile read tiles from these two hosts as you zoom or click
+# (BUILD.md decision 3); the SVG namespace is a name, not a fetch
+ALLOWED_URLS = ("https://tiles.geolibre.app/", "https://trek.nasa.gov/", "http://www.w3.org/2000/svg")
+
+
 def test_no_cdn_at_runtime():
-    """Everything the page loads is local (BUILD.md decision 3, SPEC N4)."""
+    """Everything the page loads is local (BUILD.md decision 3, SPEC N4), except the Moon's tiles."""
+    import re
     from gallery.paths import WEB
     for f in [WEB / "index.html", WEB / "css" / "gallery.css", *sorted((WEB / "js").glob("*.js"))]:
-        text = f.read_text()
-        assert "http://" not in text and "https://" not in text, f
+        urls = re.findall(r"https?://[^\s'\"`)]*", f.read_text())
+        assert all(u.startswith(ALLOWED_URLS) for u in urls), (f, urls)

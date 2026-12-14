@@ -1,4 +1,4 @@
-"""EmbeddingGemma 2 wrapper: one model on the GPU, text and image embeddings in one 768-d space.
+"""EmbeddingGemma 2 wrapper: one model on the GPU (CUDA, or MPS on Apple silicon), text and image embeddings in one 768-d space.
 
 Model card facts this follows (google/embeddinggemma-2, README):
 - prompts: query -> "task: search result | query: ", document -> "title: none | text: ".
@@ -46,7 +46,9 @@ class Embedder:
         import torch
         from sentence_transformers import SentenceTransformer
 
-        self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
+        if device is None:   # Apple silicon's GPU when there is no CUDA: CPU is ~35x slower for images
+            device = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
+        self.device = device
         if self.device == "cuda" and dtype == "bfloat16" and not torch.cuda.is_bf16_supported():
             raise RuntimeError("bf16 not supported on this GPU; refusing float16 (model card: NaNs)")
         torch_dtype = getattr(torch, dtype)

@@ -7,11 +7,11 @@ import { LineMaterial } from '../vendor/three/lines/LineMaterial.js';
 import { tween, ease, tick } from './anim.js';
 
 const WORLD = 10;              // layout [-1, 1] -> world units
-const BG = '#f6f4ef';
+const BG = '#f1eee8';
 const INK = '#2a2622';
 const IDLE_ORBIT = 0.45;
-const RESUME_MS = 5000;
-const LIFT_PX = 44;            // content sits this far above centre, clear of the chat box
+const RESUME_MS = 2000;
+const LIFT_PX = 44;            // default for cloud.lift: content sits this far above centre, clear of the chat box
 const BILLBOARD = 0.06;        // screen-space sprite height (sizeAttenuation off)
 const GLYPH = 0.044;
 
@@ -225,8 +225,13 @@ export class Cloud {
     this.mapSprites = new Map();    // index -> {sprite, k, h}
     this.clickCb = null;            // (index) => void, on a click (not a drag) on a dot or piece
     this.tipCb = null;              // (index|null, x, y) => void, item under the pointer
+    this.surfaceCb = null;          // (x, y) => bool: a click claimed before picking (the Moon's elevation profile)
+    this.profile = null;            // the Moon's elevation profile (profile.js), drawn over the globe each frame
+    this.impacts = null;            // the Moon's landings timeline (impacts.js), drawn over the globe each frame
     this.live = new Map();          // index -> {video, entry}: clips playing inside their framed thumbnail
     this.globe = null;              // the Moon set's Globe (globe.js), when the bundle has one
+    this.lift = LIFT_PX;            // px the content sits above centre; negative sits it lower
+    this.drop = 0;                  // px further down, set each frame by the Moon's globe (globe.js)
 
     const r = this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -346,10 +351,10 @@ export class Cloud {
   }
 
   // Shift the projection so the framed content sits left of the wall panel (x) and a little above
-  // the chat box (y), without moving the camera.
+  // the chat box (y, or below the header when the search sits at the top), without moving the camera.
   applyShift() {
     const w = window.innerWidth, h = window.innerHeight;
-    this.camera.setViewOffset(w, h, this.shift, LIFT_PX, w, h);
+    this.camera.setViewOffset(w, h, this.shift, this.lift - this.drop, w, h);
     this.camera.updateProjectionMatrix();
   }
 
@@ -399,7 +404,11 @@ export class Cloud {
   }
 
   async flyTo(points, shiftPx, duration, run) {
-    const { target, position } = this.framing(points, shiftPx);
+    return this.flyToPose(this.framing(points, shiftPx), shiftPx, duration, run);
+  }
+
+  // Fly the camera to a pose {position, target} (and the view offset to shiftPx), controls held meanwhile.
+  async flyToPose({ position, target }, shiftPx, duration, run) {
     const p0 = this.camera.position.clone(), t0 = this.controls.target.clone(), s0 = this.shift;
     this.flying = true;
     this.controls.autoRotate = false;
@@ -757,6 +766,7 @@ export class Cloud {
     }
     if (!d || e.button !== 0) return;
     if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > CLICK_PX || performance.now() - d.t > 700) return;
+    if (this.surfaceCb && this.surfaceCb(e.clientX, e.clientY)) return;
     const hit = this.pick(e.clientX, e.clientY);
     if (hit != null && this.clickCb) this.clickCb(hit);
   }
@@ -1357,6 +1367,8 @@ export class Cloud {
     }
 
     if (this.globe) this.globe.step();
+    if (this.profile) this.profile.step();
+    if (this.impacts) this.impacts.step();
     this.renderer.render(this.scene, this.camera);
   }
 

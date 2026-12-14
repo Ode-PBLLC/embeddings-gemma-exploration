@@ -17,12 +17,18 @@
     <p class="holdings" id="holdings">&nbsp;</p>
   </header>
 
-  <div class="loading" id="loading">Hanging the collection…</div>
+  <div class="loading" id="loading"><span class="loading-text">Hanging the collection…</span><span class="moon-loader" role="img" aria-label="Loading the Moon"></span></div>
+  <script>if (/\/moon\d*\//.test(location.pathname)) document.documentElement.classList.add('moon-set');</script>
 
   <form class="ask" id="ask" autocomplete="off">
     <div class="weak-badge" id="weak-badge" hidden>Nothing close</div>
     <label class="visually-hidden" for="q">Ask the collection</label>
+    <span class="ask-prefix" aria-hidden="true">Search for</span>
     <input id="q" name="q" type="text" placeholder="Ask the collection…" maxlength="500" spellcheck="false">
+    <button type="submit" class="ask-go" aria-label="Search">
+      <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="M15.8 15.8 21 21"/></svg>
+      <span class="moon-loader ask-thinking" aria-hidden="true"></span>
+    </button>
     <p class="ask-hint" id="ask-hint">Press Enter</p>
     <button type="button" class="scope-btn" id="scope-btn" aria-haspopup="true" aria-expanded="false" aria-controls="scope">
       <span id="scope-label">All works</span><span class="caret" aria-hidden="true"></span>
@@ -100,7 +106,17 @@
 
   <div class="dot-tip" id="dot-tip" aria-hidden="true"></div>
 
-  <button type="button" class="globe-toggle" id="globe-toggle" hidden>Into embedding space</button>
+  <button type="button" class="globe-toggle" id="globe-toggle" aria-pressed="false" hidden>Embedding</button>
+
+  <section class="profile" id="profile" aria-live="polite" hidden></section>
+  <p class="profile-hint" id="profile-hint" hidden></p>
+  <section class="impacts" id="impacts" aria-label="Landings and impacts on the Moon" hidden></section>
+  <button type="button" class="impacts-toggle" id="impacts-toggle" aria-pressed="false" aria-label="Landings and impacts timeline" title="Landings and impacts" hidden>
+    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path d="M8.0 0.6 L9.5 5.4 L13.4 4.9 L11.2 8.0 L14.2 11.6 L9.4 10.5 L8.0 14.0 L6.5 10.7 L1.9 11.5 L5.0 8.0 L2.5 4.8 L6.4 5.2Z"/></svg>
+  </button>
+  <button type="button" class="profile-toggle" id="profile-toggle" aria-pressed="false" aria-label="Elevation profile" title="Elevation profile" hidden>
+    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 11.5 5 6.5l2.5 3 2-2.5 5 4"/></svg>
+  </button>
 
   <p class="nav-hint" id="nav-hint">Drag to turn · right-drag to pan · scroll to zoom in on any spot</p>
 
