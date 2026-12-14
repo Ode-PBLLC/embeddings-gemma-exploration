@@ -266,3 +266,4 @@
 {"ts": "2026-10-16T19:05:01+00:00", "source": "aic", "id": "aic:sound-d9683532-66fd-67c3-5588-021527d115af", "stage": "audio", "error": "duration 3125s outside 8-330s"}
 {"ts": "2026-10-16T19:05:01+00:00", "source": "aic", "id": "aic:sound-031e5d5f-5a02-7dc4-faba-5f46a7914039", "stage": "audio", "error": "duration 3807s outside 8-330s"}
 {"ts": "2026-10-16T23:28:14+00:00", "source": "moon", "id": "moon:5/28/12", "stage": "z6 child 1,0 missing; z5 quadrant used", "error": "HTTP 403 for https://s3.amazonaws.com/opmbuilder/301_moon/tiles/w/hillshaded-albedo/6/57/39.png"}
+{"ts": "2026-10-18T19:56:10+00:00", "source": "moon", "id": "moon:6/57/24", "stage": "tile missing; parent quadrant used", "error": "HTTP 403 for https://s3.amazonaws.com/opmbuilder/301_moon/tiles/w/hillshaded-albedo/6/57/39.png"}

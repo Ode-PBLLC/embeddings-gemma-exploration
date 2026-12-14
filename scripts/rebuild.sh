@@ -4,6 +4,8 @@
 #
 #   scripts/rebuild.sh            the main gallery, then the Moon set
 #   scripts/rebuild.sh main|moon  just one of them
+#   MOON_Z=6 scripts/rebuild.sh moon   the Moon at a finer grid (4,096 tiles) into data_moon6/ + web_moon6/,
+#                                      served at /moon6/ beside the z5 set
 #
 # Needs: a CUDA GPU with bf16 (EmbeddingGemma 2, Whisper), ffmpeg, network access, and a Gemma 4
 # llama.cpp server for the offline summaries (never Ollama), reachable at GEMMA_BASE_URL
@@ -41,13 +43,18 @@ if [[ "$WHICH" == all || "$WHICH" == main ]]; then
 fi
 
 if [[ "$WHICH" == all || "$WHICH" == moon ]]; then
-  run uv run python -m gallery.ingest.moon
-  export GALLERY_DATA_DIR=data_moon GALLERY_RETRIEVAL=data_moon/retrieval.json
-  [[ -f data_moon/retrieval.json ]] || echo '{"mode": "raw", "image_input": "image+title", "k": 12}' > data_moon/retrieval.json
+  MOON_Z="${MOON_Z:-5}"
+  set_name="moon$([[ "$MOON_Z" == 5 ]] || echo "$MOON_Z")"   # moon (z5), moon6, ...
+  run uv run python -m gallery.ingest.moon --z "$MOON_Z" --out "data_$set_name"
+  export GALLERY_DATA_DIR="data_$set_name" GALLERY_RETRIEVAL="data_$set_name/retrieval.json"
+  [[ -f "data_$set_name/retrieval.json" ]] || echo '{"mode": "raw", "image_input": "image+title", "k": 12}' > "data_$set_name/retrieval.json"
   run uv run python -m gallery.curate --workers 4
   run uv run python -m gallery.embed_corpus --chunk 128
-  run uv run python -m gallery.layout --data-dir data_moon --report reports/layout_moon.md --align-globe
-  run uv run python -m gallery.calibrate_weak --data-dir data_moon --queries eval/moon_queries.yaml
-  run uv run python -m gallery.build_assets --data-dir data_moon --out web_moon
+  run uv run python -m gallery.layout --data-dir "data_$set_name" --report "reports/layout_$set_name.md" --align-globe
+  run uv run python -m gallery.calibrate_weak --data-dir "data_$set_name" --queries eval/moon_queries.yaml
+  run uv run python -m gallery.build_assets --data-dir "data_$set_name" --out "web_$set_name"
+  # the landings timeline (MoonSnag); the rest of the Moon works without it, so a failed fetch only warns
+  run uv run python scripts/fetch_moon_impacts.py --out "web_$set_name/data/impacts.json" \
+    || echo "warning: could not fetch the Moon's landing sites; the timeline button will say so" >&2
 fi
 echo; echo "Rebuilt. Start it with: scripts/serve.sh"
