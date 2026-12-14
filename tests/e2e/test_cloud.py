@@ -10,7 +10,7 @@ def test_point_count(page, items):
 
 def test_background_token(page):
     bg = page.evaluate("getComputedStyle(document.body).backgroundColor")
-    assert bg == "rgb(246, 244, 239)"  # --wall #f6f4ef
+    assert bg == "rgb(241, 238, 232)"  # --wall #f1eee8
 
 
 def test_idle_orbit_and_resume(page):
@@ -24,9 +24,9 @@ def test_idle_orbit_and_resume(page):
     page.mouse.move(box["width"] * 0.4, box["height"] * 0.45, steps=5)
     page.mouse.up()
     assert page.evaluate("window.__gallery.autoRotate") is False
-    time.sleep(3.0)
+    time.sleep(1.0)   # held for RESUME_MS (2 s) after the drag
     assert page.evaluate("window.__gallery.autoRotate") is False
-    page.wait_for_function("window.__gallery.autoRotate === true", timeout=4000)
+    page.wait_for_function("window.__gallery.autoRotate === true", timeout=3000)
 
 
 def test_bench_overlay(browser, server):
