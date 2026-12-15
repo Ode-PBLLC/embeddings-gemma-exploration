@@ -89,6 +89,8 @@ def build_set(name: str, web: Path, data: Path, retrieval_path: Path, out: Path,
     for extra in sorted((web / "data").iterdir()):   # e.g. the Moon's globe atlas
         if extra.name not in ("items.json", "points.bin", "meta.json"):
             copy_tree(extra, dst / "data" / extra.name)
+    if name == "moon":   # the landings timeline, fetched by scripts/fetch_moon_impacts.py and committed
+        shutil.copy2(CODE / "static" / "moon_impacts.json", dst / "data" / "impacts.json")
     for it in items:   # only the media the kept items use: never the AIC audio guides
         for key in ("thumb", "video", "audio"):
             if it.get(key):
@@ -113,6 +115,9 @@ def check(out: Path) -> dict:
             assert (d / meta["globe"]["atlas"]).is_file(), f"{name}: globe atlas missing"
         demos = json.loads((d / "data" / "demo_queries.json").read_text())
         assert demos, f"{name}: no demo queries"
+        if name == "moon":
+            sites = json.loads((d / "data" / "impacts.json").read_text())["sites"]
+            assert len(sites) >= 40, f"moon: only {len(sites)} landing sites"
     assert not list(out.rglob("audio/aic")), "AIC audio directory published"
     files = [p for p in out.rglob("*") if p.is_file()]
     big = [(p, p.stat().st_size) for p in files if p.stat().st_size > MAX_FILE]

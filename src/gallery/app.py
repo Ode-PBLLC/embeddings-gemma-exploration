@@ -31,6 +31,11 @@ from gallery.search import EmbedFn, KeywordEmbedder, QueryError, RetrievalConfig
 log = logging.getLogger("gallery.app")
 
 
+class SimilarRequest(BaseModel):
+    index: int
+    filters: dict[str, list[str]] | None = None
+
+
 class SearchRequest(BaseModel):
     query: str
     # deterministic metadata pre-filter, e.g. {"modality": ["text"], "source": ["aic"],
@@ -76,7 +81,13 @@ def default_embed() -> EmbedFn:
 
 
 def mount_names() -> list[str]:
-    names = [n.strip() for n in os.environ.get("GALLERY_MOUNTS", "").split(",") if n.strip()]
+    """GALLERY_MOUNTS (comma-separated; "" for none), or when it is unset every built dataset beside the
+    main one: each web_<name>/data/items.json with a data_<name>/vectors.npy (the Moon sets)."""
+    env = os.environ.get("GALLERY_MOUNTS")
+    if env is None:
+        return sorted(d.name[len("web_"):] for d in ROOT.glob("web_*")
+                      if (d / "data" / "items.json").is_file() and (ROOT / f"data_{d.name[len('web_'):]}" / "vectors.npy").is_file())
+    names = [n.strip() for n in env.split(",") if n.strip()]
     for n in names:
         if not n.isidentifier():
             raise ValueError(f"GALLERY_MOUNTS entry {n!r} is not a plain name")
@@ -103,18 +114,25 @@ def create_app(searcher: Searcher | None = None, assets: Path | None = None, dat
     def healthz() -> dict:
         return {"ok": True, "items": len(searcher.ids), "mode": searcher.config.mode, "k": searcher.config.k}
 
-    @app.post("/search")
-    def search(req: SearchRequest) -> dict:
+    def timed(run, what: str) -> dict:
         t0 = time.perf_counter()
         try:
-            result = searcher.search(req.query, req.filters)
+            result = run()
         except QueryError as e:
             raise HTTPException(status_code=422, detail=str(e)) from e
         except Exception as e:  # model or numeric failure: surface it, with the traceback in the log
-            log.exception("search failed for %r", req.query[:80])
+            log.exception("search failed for %s", what)
             raise HTTPException(status_code=500, detail=f"search failed: {type(e).__name__}: {e}") from e
         result["ms"] = round((time.perf_counter() - t0) * 1000, 1)
         return result
+
+    @app.post("/search")
+    def search(req: SearchRequest) -> dict:
+        return timed(lambda: searcher.search(req.query, req.filters), repr(req.query[:80]))
+
+    @app.post("/similar")
+    def similar(req: SimilarRequest) -> dict:
+        return timed(lambda: searcher.similar(req.index, req.filters), f"work {req.index}")
 
     search_fetch.install(app, searcher, assets, data)   # /v1: the contract Ode agents call
     app.mount("/data", StaticFiles(directory=assets / "data"), name="data")

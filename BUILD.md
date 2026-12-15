@@ -18,7 +18,7 @@ decisions taken after review round 1 (Codex). If this file and the PRD disagree,
 ## Decisions after round 1
 1. **Embedding doesn't depend on curation.** Order: ingest → merge → embed → layout → eval_gap → (curation runs in the background on the GPU) → build_assets.
 2. **Weak threshold:** calibrated with 15 on-topic and 10 off-topic queries (`eval/queries.yaml`). It is set to the midpoint between the 10th-percentile top-1 similarity of the on-topic queries and the 90th percentile of the off-topic ones. It passes if ≥ 8 of 10 off-topic queries are weak and ≤ 2 of 15 on-topic queries are weak.
-3. **three.js is vendored** in `web/vendor/`. No CDN at runtime.
+3. **three.js is vendored** in `web/vendor/`. No CDN at runtime. One exception, allowed 2026-12-14: the Moon's globe streams sharper basemap tiles from tiles.geolibre.app and trek.nasa.gov as you zoom, and the elevation profile reads LOLA DEM tiles from trek.nasa.gov. Both are small (tens of KB per tile) and arrive only on zoom or click; the built atlas is the fallback. `tests/test_smoke.py` allows those two hosts and nothing else.
 4. **Time budget:** search ≤ 300 ms, fly-in 900 ms, lines ≤ 1000 ms, wall slide-in 300 ms, for ≤ 3.0 s total.
 5. **Input:** disabled only while the request is in flight. A submit during an animation cancels it.
 6. **Quota mode:** if `mode == "quota"`, the wall shows fine print "balanced across sources".

@@ -13,8 +13,6 @@ if [[ "${1:-}" == "--synthetic" ]]; then
   export GALLERY_RETRIEVAL=data/synthetic/retrieval.json
   export GALLERY_EMBEDDER=fake
 fi
-# the Moon set is served at /moon/ whenever it has been built or downloaded (GALLERY_MOUNTS="" turns it off)
-if [[ -z "${GALLERY_MOUNTS+set}" && -f web_moon/data/items.json && -f data_moon/vectors.npy ]]; then
-  export GALLERY_MOUNTS=moon
-fi
+# each Moon set is served at /<name>/ whenever it has been built or downloaded: /moon/ (z5), /moon6/ (z6);
+# the app finds them (GALLERY_MOUNTS="" turns them off, GALLERY_MOUNTS=moon picks)
 exec uv run uvicorn gallery.app:create_app --factory --host 0.0.0.0 --port "${PORT:-8000}"

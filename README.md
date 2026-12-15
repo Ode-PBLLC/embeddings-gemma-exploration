@@ -65,6 +65,18 @@ suggested searches' vectors.
   sound) or collection. These are exact metadata filters applied before the semantic ranking.
 - **The Moon:** drag to turn the globe and click a tile to read about it. *Into embedding space*
   breaks the globe up; *Back to the globe* rebuilds it. A query starts from either view.
+- **Moon tools** (the small round buttons, bottom right, on the globe):
+  - *Elevation profile:* click two points on the Moon for the heights along the line between them
+    (LOLA laser altimetry, read live from NASA Moon Trek). The small bike by the chart's origin
+    rides the profile from A to B.
+  - *Landings and impacts:* drag along the timeline in the bottom left through every landing since
+    1966. Each one lights up as you pass it, on the timeline and on the globe (a ring for a soft
+    landing, a burst for a crash, when that side of the Moon faces you). The small point at the
+    timeline's right end shows every site at once. Click a lit site, or its point on the timeline,
+    for its card: mission, outcome, landing time, site, country, operator. The sites are fetched from
+    [MoonSnag](https://moonsnag.com/landing-sites) into `web_moon/data/impacts.json` by
+    `scripts/fetch_moon_impacts.py`, which `scripts/rebuild.sh moon` runs. Re-run it to pick up
+    new landings.
 
 ## How it works
 
@@ -108,6 +120,8 @@ STATIC_SITE_URL=https://ode-pbllc.github.io/embeddings-gemma-exploration/ RUN_MO
 | Space images, clips, sounds | [NASA Image and Video Library](https://images.nasa.gov/) | NASA media guidelines (generally not copyrighted) |
 | Encyclopedia text | English Wikipedia | CC BY-SA 4.0 |
 | The Moon | [OpenPlanetaryMap](https://www.openplanetary.org/) Moon Hillshaded Albedo (LOLA / USGS); names from the [IAU/USGS Gazetteer of Planetary Nomenclature](https://planetarynames.wr.usgs.gov/) | Tile licence not stated by OpenPlanetaryMap; attribution kept |
+| Moon elevation | [NASA Moon Trek](https://trek.nasa.gov/moon/) LRO LOLA DEM tiles (read in the browser) | NASA data, not copyrighted |
+| Moon landing sites | [MoonSnag Mission Watch](https://moonsnag.com/landing-sites), from public NASA and other agency sources | Public-domain or openly licensed source data; credited here |
 | Models | [EmbeddingGemma 2](https://huggingface.co/google/embeddinggemma-2) (and its [ONNX build](https://huggingface.co/onnx-community/embeddinggemma-2-ONNX) on the static site), Gemma 4 E4B ([GGUF](https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF)) | Apache 2.0 (per both model cards) |
 
 Gemma's labels are machine-written and can be wrong. This is a demo, not a reference.

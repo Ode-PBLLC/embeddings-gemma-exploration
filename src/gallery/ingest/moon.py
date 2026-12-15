@@ -1,13 +1,15 @@
 """Ingest the whole Moon as a separate dataset: every tile of the z5 grid of OpenPlanetaryMap's
 "Moon Hillshaded Albedo" basemap (LOLA hillshade blended with albedo), named from the IAU gazetteer.
 
-uv run python -m gallery.ingest.moon
+uv run python -m gallery.ingest.moon                          the z5 grid (1,024 tiles) -> data_moon/
+uv run python -m gallery.ingest.moon --z 6 --out data_moon6   the z6 grid (4,096 tiles) -> data_moon6/
 
-Writes everything under data_moon/ (never touches data/):
-  items.parquet                    one image row per tile, schema.COLUMNS, id "moon:5/<x>/<y>"
-  media/moon/x<x>_y<y>.jpg         512 px, stitched from the four z6 tiles beneath (what the models see)
+Writes everything under the output directory (never touches data/):
+  items.parquet                    one image row per tile, schema.COLUMNS, id "moon:<z>/<x>/<y>"
+  media/moon/x<x>_y<y>.jpg         what the models see: 512 px stitched from the four tiles a level
+                                   down, or, at the pyramid's deepest level (z6), the 256 px tile itself
   thumbs/moon/x<x>_y<y>.jpg        256 px (what the UI shows)
-  globe_atlas.jpg                  the whole grid at 128 px per tile, 4096 x 4096, web-mercator rows
+  globe_atlas.jpg                  the whole grid in 4096 x 4096 (128 px per tile at z5, 64 at z6), web-mercator rows
   globe.json                       {"z", "cell", "atlas", "tiles": {id: [x, y]}} for the globe view
   raw/                             the gazetteer download
 
@@ -26,6 +28,7 @@ import json
 import logging
 import math
 import zipfile
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -44,10 +47,11 @@ GAZETTEER_URL = "https://asc-planetarynames-data.s3.us-west-2.amazonaws.com/MOON
 BASEMAP_URL = "https://www.openplanetary.org/opm-basemaps/moon-hillshaded-albedo"
 LICENSE = ("LOLA hillshade + albedo (NASA/USGS), tiles by OpenPlanetaryMap; "
            "feature names: IAU/USGS Gazetteer of Planetary Nomenclature")
-Z = 5                 # the item grid: 32 x 32 tiles
-MEDIA_PX = 512        # each item is the 2 x 2 block of z6 tiles under it
+Z = 5                 # the item grid (--z): 32 x 32 tiles at z5
+MAX_ZOOM = 6          # the deepest level OpenPlanetaryMap's pyramid has
+MEDIA_PX = 512        # an item above the deepest level is the 2 x 2 block of tiles under it
 THUMB_PX = 256
-CELL_PX = 128         # globe atlas cell
+ATLAS_PX = 4096       # globe atlas edge: ATLAS_PX / 2^Z px per tile
 KM_PER_DEG = 2 * math.pi * 1737.4 / 360
 MAX_FEATURES = 10     # named features listed per tile
 TEXT_CHARS = 1500
@@ -116,7 +120,7 @@ def _covers(f, lon: float, lat: float) -> bool:
 
 def describe(x: int, y: int, gz: pd.DataFrame, broad: pd.DataFrame) -> dict:
     """Title, text, topic and link for one tile, from the gazetteer."""
-    w, e, s, n = tile_bounds(x, y)
+    w, e, s, n = tile_bounds(x, y, Z)
     here = gz[(gz["lon"] >= w) & (gz["lon"] < e) & (gz["lat"] >= s) & (gz["lat"] < n)]
     clon, clat = (w + e) / 2, (s + n) / 2
     within = [f for f in broad.itertuples(index=False) if _covers(f, clon, clat) and f.name not in set(here["name"])]
@@ -158,33 +162,39 @@ def fetch_tile(z: int, x: int, y: int) -> Image.Image:
     return flat.convert("L")
 
 
+def tile_or_parent_quadrant(z: int, x: int, y: int, item_id: str) -> Image.Image:
+    """Tile z/x/y; a few are absent from the pyramid (S3 answers 403 for a missing key), and then its
+    quadrant of the parent tile, upscaled, stands in (and the failure log says so)."""
+    try:
+        return fetch_tile(z, x, y)
+    except requests.HTTPError as e:
+        if e.response is None or e.response.status_code not in (403, 404):
+            raise
+        C.log_failure(SOURCE, item_id, f"z{z} tile {x},{y} missing; parent quadrant used", e)
+        i, j = x % 2, y % 2
+        return fetch_tile(z - 1, x // 2, y // 2).crop((128 * i, 128 * j, 128 * i + 128, 128 * j + 128)).resize((256, 256), Image.LANCZOS)
+
+
 def build_tile(xy: tuple[int, int]) -> tuple[Image.Image, float]:
-    """The 512 px item image for z5 tile (x, y), saved as media + thumb; returns (image, mean brightness)."""
+    """The item image for tile (x, y) of the Z grid, saved as media + thumb; returns (image, mean brightness)."""
     x, y = xy
     native = f"x{x:02d}_y{y:02d}"
     media, thumb = DATA / "media" / SOURCE / f"{native}.jpg", DATA / "thumbs" / SOURCE / f"{native}.jpg"
     if media.is_file() and thumb.is_file():
         img = Image.open(media).convert("L")
-    else:
-        img = Image.new("L", (MEDIA_PX, MEDIA_PX))
-        parent = None
+        return img, float(np.asarray(img, dtype=np.float32).mean())
+    item_id = f"moon:{Z}/{x}/{y}"
+    if Z >= MAX_ZOOM:   # nothing finer to stitch from: the tile itself
+        img, quality = tile_or_parent_quadrant(Z, x, y, item_id), 90
+    else:               # the 2 x 2 block of tiles a level down
+        img, quality = Image.new("L", (MEDIA_PX, MEDIA_PX)), 88
         for i in (0, 1):
             for j in (0, 1):
-                try:
-                    child = fetch_tile(Z + 1, 2 * x + i, 2 * y + j)
-                except requests.HTTPError as e:
-                    # a few z6 tiles are absent from the pyramid (S3 answers 403 for a missing key):
-                    # use that quadrant of the z5 tile, upscaled, and say so
-                    if e.response is None or e.response.status_code not in (403, 404):
-                        raise
-                    C.log_failure(SOURCE, f"moon:{Z}/{x}/{y}", f"z6 child {i},{j} missing; z5 quadrant used", e)
-                    parent = parent or fetch_tile(Z, x, y)
-                    child = parent.crop((128 * i, 128 * j, 128 * i + 128, 128 * j + 128)).resize((256, 256), Image.LANCZOS)
-                img.paste(child, (256 * i, 256 * j))
-        media.parent.mkdir(parents=True, exist_ok=True)
-        thumb.parent.mkdir(parents=True, exist_ok=True)
-        img.convert("RGB").save(media, "JPEG", quality=88, optimize=True)
-        img.resize((THUMB_PX, THUMB_PX), Image.LANCZOS).convert("RGB").save(thumb, "JPEG", quality=85, optimize=True)
+                img.paste(tile_or_parent_quadrant(Z + 1, 2 * x + i, 2 * y + j, item_id), (256 * i, 256 * j))
+    media.parent.mkdir(parents=True, exist_ok=True)
+    thumb.parent.mkdir(parents=True, exist_ok=True)
+    img.convert("RGB").save(media, "JPEG", quality=quality, optimize=True)
+    img.resize((THUMB_PX, THUMB_PX), Image.LANCZOS).convert("RGB").save(thumb, "JPEG", quality=85, optimize=True)
     return img, float(np.asarray(img, dtype=np.float32).mean())
 
 
@@ -196,10 +206,23 @@ def ramp_hex(t: float) -> str:
     return C.rgb_to_hex(RAMP[-1][1])
 
 
+def configure(z: int, out: str | None) -> None:
+    """Point the module at one grid level and output directory."""
+    global Z, DATA
+    if not 0 <= z <= MAX_ZOOM:
+        raise SystemExit(f"--z must be between 0 and {MAX_ZOOM}, the source's deepest level")
+    Z = z
+    if out:
+        DATA = Path(out) if Path(out).is_absolute() else ROOT / out
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--workers", type=int, default=6)
+    ap.add_argument("--z", type=int, default=Z, help=f"the item grid's zoom level (at most {MAX_ZOOM})")
+    ap.add_argument("--out", type=str, default=None, help="output directory (default data_moon/)")
     args = ap.parse_args(argv)
+    configure(args.z, args.out)
     C.setup_logging()
     gz = load_gazetteer()
     broad = gz[gz["kind"].isin(BROAD) | ((gz["kind"] == "Crater") & (gz["diameter"] >= BROAD_CRATER_KM))]
@@ -209,9 +232,10 @@ def main(argv: list[str] | None = None) -> None:
     built = C.run_pool(build_tile, cells, workers=args.workers)
     log.info("built %d tiles", len(built))
 
-    atlas = Image.new("L", (n * CELL_PX, n * CELL_PX))
+    cell = ATLAS_PX // n
+    atlas = Image.new("L", (n * cell, n * cell))
     for (x, y), (img, _) in zip(cells, built):
-        atlas.paste(img.resize((CELL_PX, CELL_PX), Image.LANCZOS), (x * CELL_PX, y * CELL_PX))
+        atlas.paste(img.resize((cell, cell), Image.LANCZOS), (x * cell, y * cell))
     atlas.convert("RGB").save(DATA / "globe_atlas.jpg", "JPEG", quality=86, optimize=True)
 
     levels = np.array([b for _, b in built])
@@ -229,7 +253,7 @@ def main(argv: list[str] | None = None) -> None:
     df = pd.DataFrame(rows)
     validate(df)
     df.to_parquet(DATA / "items.parquet", index=False)
-    globe = {"z": Z, "cell": CELL_PX, "atlas": "globe_atlas.jpg",
+    globe = {"z": Z, "cell": cell, "atlas": "globe_atlas.jpg",
              "tiles": {f"moon:{Z}/{x}/{y}": [x, y] for x, y in cells}}
     (DATA / "globe.json").write_text(json.dumps(globe))
     log.info("wrote %s: %d rows; %d titled after a named feature in them, %d after the nearest one",

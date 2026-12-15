@@ -254,4 +254,12 @@ export class StaticSearch {
     }
     return rank(this.index, q, qv, filters);
   }
+
+  // The works nearest one work, its own stored vector as the query: no model needed; it ranks first.
+  similar(index, filters) {
+    const ix = this.index;
+    if (!Number.isInteger(index) || index < 0 || index >= ix.n) throw new QueryError(`no work at index ${index}`);
+    const qv = ix.vectors.subarray(index * DIM, (index + 1) * DIM);
+    return { ...rank(ix, ix.ids[index], qv, filters), item: index };
+  }
 }

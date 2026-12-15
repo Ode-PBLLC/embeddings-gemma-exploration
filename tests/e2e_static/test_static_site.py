@@ -140,3 +140,21 @@ def test_free_text_search_with_the_model(page, site_url):
     weak = ask(page, "quarterly tax filing deadlines")
     assert weak["weak"] is True
     assert page.is_visible("#weak-badge")
+
+
+def test_moon_tools_without_a_server(page, site_url):
+    """The Moon's tools from the main branch run on the static site: the landings timeline reads its
+    committed data, and a click on a tile ranks the tile's neighbours from the vectors in the browser."""
+    open_set(page, site_url + "moon/")
+    page.click("#impacts-toggle")
+    page.wait_for_function("document.querySelectorAll('.im-axis .im-mark').length >= 40", timeout=10000)
+    assert page.get_attribute("#impacts-toggle", "aria-pressed") == "true"
+    page.click("#impacts-toggle")
+    assert page.is_visible("#profile-toggle")
+    page.evaluate("window.__cloud.clickCb(7)")
+    page.wait_for_function("window.__gallery.phase === 'wall' && window.__gallery.lastResult.item === 7", timeout=30000)
+    got = page.evaluate("window.__gallery.lastResult")
+    assert got["neighbors"][0]["index"] == 7 and got["neighbors"][0]["similarity"] > 0.99
+    assert len(got["neighbors"]) >= 2
+    assert page.evaluate("window.__static.status.state") == "idle"
+    assert not model_requests(page), model_requests(page)   # neighbours never fetch the model

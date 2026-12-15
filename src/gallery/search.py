@@ -154,15 +154,30 @@ class Searcher:
 
     def search(self, query: str, filters: dict | None = None) -> dict:
         q = validate_query(query)
-        flt = validate_filters(filters)
-        mask = self.eligible(flt)
-        n_eligible = int(mask.sum())
-        if n_eligible == 0:
-            raise QueryError("no works match these filters")
+        flt, mask = self._mask(filters)
         qv = np.asarray(self.embed(q), dtype=np.float32).reshape(-1)
         if qv.shape[0] != self.vectors.shape[1] or not np.isfinite(qv).all():
             raise RuntimeError(f"embedder returned a bad vector: shape {qv.shape}")
         qv = qv / np.linalg.norm(qv)
+        return self._result(q, qv, mask, flt)
+
+    def similar(self, index: int, filters: dict | None = None) -> dict:
+        """The works nearest one work, its own stored vector as the query (no model call); it ranks first."""
+        if not 0 <= index < len(self.ids):
+            raise QueryError(f"no work at index {index}")
+        flt, mask = self._mask(filters)
+        return self._result(self.ids[index], self.vectors[index], mask, flt) | {"item": index}
+
+    def _mask(self, filters: dict | None) -> tuple[dict[str, list[str]], np.ndarray]:
+        """Validated filters and the works they leave eligible (at least one, or a QueryError)."""
+        flt = validate_filters(filters)
+        mask = self.eligible(flt)
+        if not mask.any():
+            raise QueryError("no works match these filters")
+        return flt, mask
+
+    def _result(self, q: str, qv: np.ndarray, mask: np.ndarray, flt: dict[str, list[str]]) -> dict:
+        n_eligible = int(mask.sum())
         sims = self.vectors @ qv
         top = self._pick(sims, mask)
         s = sims[top]
